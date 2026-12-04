@@ -11,6 +11,23 @@ from src.ppopt.mp_solvers import mpqp_combinatorial as serial
 from src.ppopt.mp_solvers import mpqp_parrallel_combinatorial as parallel
 from src.ppopt.mp_solvers import mpqp_parallel_combinatorial_exp as experimental
 from src.ppopt.solver_interface.gurobi_solver_interface import solve_lp_batch_gurobi, solve_lp_gurobi
+from src.ppopt.utils.mpqp_utils import gen_cr_from_active_set
+
+
+def assert_regions_equal(actual, expected):
+    assert (actual is None) == (expected is None)
+    if expected is None:
+        return
+    for actual_array, expected_array in (
+        (actual.A, expected.A), (actual.b, expected.b),
+        (actual.C, expected.C), (actual.d, expected.d),
+        (actual.E, expected.E), (actual.f, expected.f),
+    ):
+        numpy.testing.assert_allclose(actual_array, expected_array, atol=1e-9)
+    assert actual.active_set == expected.active_set
+    assert actual.omega_set == expected.omega_set
+    assert actual.lambda_set == expected.lambda_set
+    assert actual.regular_set == expected.regular_set
 
 
 @pytest.mark.parametrize("get_duals", [True, False])
@@ -46,6 +63,19 @@ def test_solver_batch_preserves_custom_scalar_override():
     assert calls == [([], True, False), ([1], True, False), ([0], True, False)]
 
 
+def test_solver_batch_preserves_instance_scalar_override():
+    calls = []
+    solver = Solver()
+
+    def custom_lp(c, A, b, equality_constraints, verbose, get_duals):
+        calls.append((equality_constraints, verbose, get_duals))
+        return tuple(equality_constraints)
+
+    solver.solve_lp = custom_lp
+    assert solver.solve_lp_batch(None, None, None, [[], [1]], True, False) == [(), (1,)]
+    assert calls == [([], True, False), ([1], True, False)]
+
+
 def box_program(linear=False, equality=False):
     A = numpy.vstack((numpy.eye(2), -numpy.eye(2), numpy.eye(2)))
     box = numpy.vstack((numpy.eye(2), -numpy.eye(2)))
@@ -62,6 +92,7 @@ def box_program(linear=False, equality=False):
 @pytest.mark.parametrize("linear,equality", itertools.product((False, True), repeat=2))
 def test_primal_batch_preserves_feasible_order_and_infeasible_subsets(linear, equality):
     program = box_program(linear, equality)
+    assert serial._can_batch_primal(program)
     prefix = program.equality_indices
     supports = [prefix + list(ids) for k in range(4-len(prefix))
                 for ids in itertools.combinations(range(len(prefix), 6), k)]
@@ -87,25 +118,43 @@ def test_parallel_batch_preserves_worker_outputs_and_pruning_snapshot(gen_childr
     assert checker.combos == before
     for (region, pruned, children), (reference, ref_pruned, ref_children) in zip(actual, expected):
         assert pruned == ref_pruned and children == ref_children
-        assert (region is None) == (reference is None)
-        if reference is not None:
-            for field in ('A', 'b', 'C', 'd', 'E', 'f'):
-                numpy.testing.assert_allclose(getattr(region, field), getattr(reference, field), atol=1e-9)
-            for field in ('active_set', 'omega_set', 'lambda_set', 'regular_set'):
-                assert getattr(region, field) == getattr(reference, field)
+        assert_regions_equal(region, reference)
 
 
 @pytest.mark.parametrize("parent", [[], [0], [1], [0, 1]])
 def test_experimental_batch_matches_custom_scalar_path(parent):
     program = box_program()
     actual_children, actual_regions = experimental.full_process(program, parent)
-    # Storing the original bound hook on the instance selects the scalar path
-    # without changing any feasibility decisions.
-    program.check_feasibility = program.check_feasibility
+    scalar_check = program.check_feasibility
+    calls = []
+
+    def custom_check(active_set, check_rank=True):
+        calls.append(tuple(active_set))
+        return scalar_check(active_set, check_rank)
+
+    program.check_feasibility = custom_check
+    assert not serial._can_batch_primal(program)
     expected_children, expected_regions = experimental.full_process(program, parent)
+    assert calls
     assert actual_children == expected_children
     assert len(actual_regions) == len(expected_regions)
     for actual, expected in zip(actual_regions, expected_regions):
-        for field in ('A', 'b', 'C', 'd', 'E', 'f'):
-            numpy.testing.assert_allclose(getattr(actual, field), getattr(expected, field), atol=1e-9)
-        assert actual.active_set == expected.active_set
+        assert_regions_equal(actual, expected)
+
+
+def test_region_reduction_accepts_scalar_solver_interface():
+    program = box_program()
+    expected = gen_cr_from_active_set(program, [])
+    standard = program.solver
+    calls = []
+
+    class ScalarSolver:
+        solvers = standard.solvers
+
+        def solve_lp(self, *args, **kwargs):
+            calls.append(1)
+            return standard.solve_lp(*args, **kwargs)
+
+    program.solver = ScalarSolver()
+    assert_regions_equal(gen_cr_from_active_set(program, []), expected)
+    assert calls

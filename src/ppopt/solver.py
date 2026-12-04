@@ -1,5 +1,6 @@
 import sys
 from dataclasses import dataclass, field
+from types import MethodType
 from typing import Dict, Iterable, Optional, Sequence
 
 import numpy
@@ -211,8 +212,9 @@ class Solver:
     # noinspection PyArgumentList,PyArgumentList,PyArgumentList,PyArgumentList,PyArgumentList,PyArgumentList
     def solve_lp_batch(self, c, A, b, equality_sets, verbose=False, get_duals=True):
         """Internal fixed-matrix LP batch; custom solver overrides retain their path."""
-        if (self.solvers['lp'] == 'gurobi' and type(self).solve_lp is Solver.solve_lp
-                and 'solve_lp' not in self.__dict__):
+        scalar_solver = self.solve_lp
+        if (self.solvers['lp'] == 'gurobi' and isinstance(scalar_solver, MethodType)
+                and scalar_solver == MethodType(Solver.solve_lp, self)):
             return solve_lp_batch_gurobi(c, A, b, equality_sets, verbose, get_duals)
         return [self.solve_lp(c, A, b, indices, verbose, get_duals)
                 for indices in equality_sets]

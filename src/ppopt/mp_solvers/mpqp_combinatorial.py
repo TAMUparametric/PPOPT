@@ -1,4 +1,5 @@
 from typing import List
+from types import MethodType
 
 import numpy
 
@@ -127,8 +128,12 @@ def _check_child_feasibility_batch(program, set_list, combination_checker):
 
 def _can_batch_primal(program):
     """Keep custom program and solver hooks on their original scalar path."""
-    return (type(program) in (MPQP_Program, MPLP_Program)
-            and type(program.solver) is Solver
-            and 'check_feasibility' not in program.__dict__
-            and 'solve_lp' not in program.solver.__dict__
-            and 'solve_lp_batch' not in program.solver.__dict__)
+    if type(program) not in (MPQP_Program, MPLP_Program) or type(program.solver) is not Solver:
+        return False
+    methods = (
+        (program.check_feasibility, MethodType(MPLP_Program.check_feasibility, program)),
+        (program.solver.solve_lp, MethodType(Solver.solve_lp, program.solver)),
+        (program.solver.solve_lp_batch, MethodType(Solver.solve_lp_batch, program.solver)),
+    )
+    return all(isinstance(actual, MethodType) and actual == standard
+               for actual, standard in methods)

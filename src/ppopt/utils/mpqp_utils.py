@@ -141,7 +141,7 @@ def gen_cr_from_active_set(program: Union[MPQP_Program, MPLP_Program], active_se
 
     # All boundary tests have the same coefficients and objective.
     equality_sets = [[i] for i in range(CR_As.shape[0])]
-    if hasattr(program.solver, 'solve_lp_batch'):
+    if isinstance(program.solver, Solver):
         boundary_solutions = program.solver.solve_lp_batch(None, CR_As, CR_bs, equality_sets)
     else:
         boundary_solutions = [program.solver.solve_lp(None, CR_As, CR_bs, ids)
