@@ -76,13 +76,8 @@ def solve(program: MPQP_Program, initial_active_sets: Optional[List[List[int]]] 
                 murder_list.add_combo(candidate)
             continue
 
-        if program.check_feasibility(list(candidate)) is None:
-            to_attempt.extend(generate_reduce(candidate, murder_list, attempted, set(program.equality_indices)))
-
-            if murder_list is not None:
-                murder_list.add_combo(candidate)
-            continue
-
+        # The optimality LP below already includes all primal constraints.
+        # Keep the rank check above; avoid a separate primal-feasibility LP.
         if not program.check_optimality(list(candidate)):
             to_attempt.extend(generate_reduce(candidate, murder_list, attempted, set(program.equality_indices)))
             # not optimal do nothing with this

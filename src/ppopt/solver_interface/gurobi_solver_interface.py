@@ -103,7 +103,9 @@ def solve_miqp_gurobi(Q: Matrix = None, c: Matrix = None, A: Matrix = None,
         objective = .5 * (x @ Q @ x)
 
     if c is not None and Q is None:
-        objective = c.flatten() @ x
+        coefficients = c.flatten()
+        nonzero = numpy.flatnonzero(coefficients)
+        objective = gp.LinExpr(coefficients[nonzero], x[nonzero].tolist())
 
     if Q is not None and c is not None:
         objective = .5 * (x @ Q @ x) + c.flatten() @ x
@@ -255,3 +257,45 @@ def gurobi_pretest(A, b) -> bool:
         return False
 
     return True
+
+
+def solve_lp_batch_gurobi(c, A, b, equality_sets, verbose=False, get_duals=True):
+    """Solve fixed-matrix LPs, changing only equality-row selections."""
+    equality_sets = list(equality_sets)
+    if not equality_sets:
+        return []
+    if not gurobi_pretest(A, b):
+        return [None] * len(equality_sets)
+    num_constraints, num_vars = A.shape
+    results = []
+    with gp.Model() as model:
+        model.setParam("OutputFlag", int(verbose))
+        model.setParam("Method", 0)
+        model.setParam("Quad", 0)
+        x = model.addMVar(num_vars, lb=-GRB.INFINITY, ub=GRB.INFINITY)
+        constraints = model.addMConstr(A, x, GRB.LESS_EQUAL, b.flatten())
+        model.setObjective(0 if c is None else c.flatten() @ x, GRB.MINIMIZE)
+        model.update()
+        rows = constraints.tolist()
+        previous = set()
+        for equalities in equality_sets:
+            # Normalize indices with Python's original list-index semantics.
+            senses = [GRB.LESS_EQUAL] * num_constraints
+            for i in equalities:
+                senses[i] = GRB.EQUAL
+            selected = {i for i, sense in enumerate(senses) if sense == GRB.EQUAL}
+            changed = sorted(previous.symmetric_difference(selected))
+            if changed:
+                model.setAttr("Sense", [rows[i] for i in changed], [senses[i] for i in changed])
+            previous = selected
+            model.optimize()
+            model.update()
+            if model.status not in (GRB.OPTIMAL, GRB.SUBOPTIMAL):
+                results.append(None)
+                continue
+            point = numpy.array(x.X)
+            results.append(SolverOutput(obj=model.getAttr("ObjVal"), sol=point,
+                slack=numpy.array(model.getAttr("Slack")),
+                active_set=numpy.where((A @ point - b.flatten()) ** 2 < 10 ** -12)[0],
+                dual=numpy.array(model.getAttr("Pi")) if get_duals else None))
+    return results
