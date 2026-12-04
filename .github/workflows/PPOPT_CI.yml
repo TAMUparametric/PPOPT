@@ -24,7 +24,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python-version: ["3.8", "3.9", "3.10", "3.11", "3.12"]
+        python-version: ["3.11", "3.12"]
     
     runs-on: ${{ matrix.os }}
     
@@ -46,7 +46,7 @@ jobs:
 
       - name: Install Packages
         shell: bash -l {0}
-        run: pip install flake8 numpy matplotlib scipy numba gurobipy pytest pathos plotly daqp
+        run: pip install flake8 numpy matplotlib scipy numba "gurobipy>=14" pytest pathos plotly daqp
 
       - name: Install glpk
         shell: bash -l {0}
