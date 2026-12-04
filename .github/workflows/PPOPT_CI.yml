@@ -36,6 +36,7 @@ jobs:
 
       - uses: conda-incubator/setup-miniconda@v2
         with:
+          miniforge-version: "latest"
           activate-environment: PPOPT_ENV
           python-version: ${{ matrix.python-version }}
 
