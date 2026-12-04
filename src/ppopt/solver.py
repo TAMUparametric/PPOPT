@@ -11,6 +11,7 @@ from .solver_interface.gurobi_solver_interface import (
     solve_milp_gurobi,
     solve_miqp_gurobi,
     solve_qp_gurobi,
+    solve_lp_batch_gurobi,
 )
 from .solver_interface.quad_prog_interface import solve_qp_quadprog
 from .solver_interface.solver_interface_utils import SolverOutput
@@ -208,6 +209,14 @@ class Solver:
         return self.solver_not_supported(self.solvers['qp'])
 
     # noinspection PyArgumentList,PyArgumentList,PyArgumentList,PyArgumentList,PyArgumentList,PyArgumentList
+    def solve_lp_batch(self, c, A, b, equality_sets, verbose=False, get_duals=True):
+        """Internal fixed-matrix LP batch; custom solver overrides retain their path."""
+        if (self.solvers['lp'] == 'gurobi' and type(self).solve_lp is Solver.solve_lp
+                and 'solve_lp' not in self.__dict__):
+            return solve_lp_batch_gurobi(c, A, b, equality_sets, verbose, get_duals)
+        return [self.solve_lp(c, A, b, indices, verbose, get_duals)
+                for indices in equality_sets]
+
     def solve_lp(self, c: Optional[numpy.ndarray], A: Optional[numpy.ndarray], b: Optional[numpy.ndarray],
                  equality_constraints=None, verbose=False,
                  get_duals=True) -> Optional[SolverOutput]:

@@ -12,9 +12,10 @@ from ..solution import Solution
 from ..utils.general_utils import num_cpu_cores
 from ..utils.mpqp_utils import gen_cr_from_active_set
 from .solver_utils import CombinationTester, generate_children_sets
+from .mpqp_combinatorial import _can_batch_primal, check_child_feasibility
 
 
-def full_process(program: MPQP_Program, active_set: List[int], murder_list, gen_children) -> Tuple[Optional[CriticalRegion], Set[Tuple[int,...]], List[List[int]]]:
+def full_process(program: MPQP_Program, active_set: List[int], murder_list, gen_children, _primal_feasible=None) -> Tuple[Optional[CriticalRegion], Set[Tuple[int,...]], List[List[int]]]:
     """
 
     This is the fundamental building block of the parallel combinatorial algorithm, here we branch off of a known feasible active set combination\\
@@ -33,7 +34,8 @@ def full_process(program: MPQP_Program, active_set: List[int], murder_list, gen_
     pruned_active_sets: Set[Tuple[int,...]] = set()
     child_active_sets: List[List[int]] = []
 
-    is_feasible_ = program.check_feasibility(active_set)
+    is_feasible_ = (program.check_feasibility(active_set) if _primal_feasible is None
+                    else _primal_feasible)
 
     if not is_feasible_:
         pruned_active_sets.add(t_set)
@@ -107,13 +109,16 @@ def solve(program: MPQP_Program, num_cores=-1) -> Solution:
 
         gen_children = i + 1 != max_depth
 
-        f = lambda x: full_process(program, x, murder_list, gen_children)
+        f = lambda chunk: full_process_batch(program, chunk, murder_list, gen_children)
 
         future_list = []
 
         shuffle(to_check)
 
-        outputs = pool.map(f, to_check)
+        # Keep several tasks per worker, with a hard bound on LP batch storage.
+        size = min(256, max(1, (len(to_check) + 4 * num_cores - 1) // (4 * num_cores)))
+        chunks = [to_check[start:start + size] for start in range(0, len(to_check), size)]
+        outputs = [output for group in pool.map(f, chunks) for output in group]
 
         print(f'Time to run all tasks in parallel {time.time() - depth_time}')
         depth_time = time.time()
@@ -148,3 +153,15 @@ def solve(program: MPQP_Program, num_cores=-1) -> Solution:
     # pool.clear()
 
     return solution
+
+
+def full_process_batch(program, active_sets, murder_list, gen_children):
+    """Batch primal checks without changing the layer's pruning snapshot."""
+    if len(active_sets) <= 1 or not _can_batch_primal(program):
+        return [full_process(program, active, murder_list, gen_children) for active in active_sets]
+    # Failures are returned to the parent, not merged into murder_list here.
+    local_checker = CombinationTester()
+    feasible = {tuple(active) for active in
+                check_child_feasibility(program, active_sets, local_checker)}
+    return [full_process(program, active, murder_list, gen_children,
+                         _primal_feasible=tuple(active) in feasible) for active in active_sets]

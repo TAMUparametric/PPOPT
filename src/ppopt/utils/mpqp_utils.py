@@ -139,13 +139,21 @@ def gen_cr_from_active_set(program: Union[MPQP_Program, MPLP_Program], active_se
     # print(CR_As.shape)
     non_redundant_rows = []
 
+    # All boundary tests have the same coefficients and objective.
+    equality_sets = [[i] for i in range(CR_As.shape[0])]
+    if hasattr(program.solver, 'solve_lp_batch'):
+        boundary_solutions = program.solver.solve_lp_batch(None, CR_As, CR_bs, equality_sets)
+    else:
+        boundary_solutions = [program.solver.solve_lp(None, CR_As, CR_bs, ids)
+                              for ids in equality_sets]
+
     # iterate over the non-zero lagrange constraints
     for index in range(lambda_A.shape[0]):
 
         if index not in kept_rows:
             continue
 
-        sol = program.solver.solve_lp(None, CR_As, CR_bs, [kept_rows.index(index)])
+        sol = boundary_solutions[kept_rows.index(index)]
 
         if sol is not None:
             kept_lambda_indices.append(index)
@@ -158,7 +166,7 @@ def gen_cr_from_active_set(program: Union[MPQP_Program, MPLP_Program], active_se
         if check_idx not in kept_rows:
             continue
 
-        sol = program.solver.solve_lp(None, CR_As, CR_bs, [kept_rows.index(check_idx)])
+        sol = boundary_solutions[kept_rows.index(check_idx)]
         if sol is not None:
             kept_inequality_indices.append(index)
             non_redundant_rows.append(kept_rows.index(check_idx))
@@ -171,7 +179,7 @@ def gen_cr_from_active_set(program: Union[MPQP_Program, MPLP_Program], active_se
         if check_idx not in kept_rows:
             continue
 
-        sol = program.solver.solve_lp(None, CR_As, CR_bs, [kept_rows.index(check_idx)])
+        sol = boundary_solutions[kept_rows.index(check_idx)]
 
         if sol is not None:
             kept_omega_indices.append(index)

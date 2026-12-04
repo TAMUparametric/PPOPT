@@ -467,7 +467,10 @@ def find_implicit_equalities(A: numpy.ndarray, b: numpy.ndarray, F: numpy.ndarra
 
 
 def numerically_nonzero_rows(A) -> List[int]:
-    return [index for index, row in enumerate(A) if not numpy.allclose(A[index], 0, atol=10**-8)]
+    if not isinstance(A, numpy.ndarray) or A.ndim != 2:
+        return [index for index, row in enumerate(A) if not numpy.allclose(A[index], 0, atol=10**-8)]
+    close = numpy.isclose(A, 0, atol=10**-8)
+    return numpy.flatnonzero(numpy.any(~close, axis=1)).tolist()
 
 
 def remove_numerically_zero_rows(A, b) -> Tuple[numpy.ndarray, numpy.ndarray]:

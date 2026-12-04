@@ -1,8 +1,13 @@
 from typing import List
 
+import numpy
+
 from ..mplp_program import MPLP_Program
 from ..mpqp_program import MPQP_Program
 from ..solution import Solution
+from ..solver import Solver
+from ..utils.constraint_utilities import is_full_rank
+from ..utils.general_utils import ppopt_block
 from ..utils.mpqp_utils import gen_cr_from_active_set
 from .solver_utils import CombinationTester, generate_children_sets
 
@@ -82,6 +87,9 @@ def check_child_feasibility(program: MPQP_Program, set_list: List[List[int]], co
     :param combination_checker: The combination checker that prunes
     :return: The list of all feasible active sets
     """
+    if _can_batch_primal(program):
+        return _check_child_feasibility_batch(program, set_list, combination_checker)
+
     output = []
     for child in set_list:
         if program.check_feasibility(child):
@@ -90,3 +98,37 @@ def check_child_feasibility(program: MPQP_Program, set_list: List[List[int]], co
             combination_checker.add_combo(child)
 
     return output
+
+
+def _check_child_feasibility_batch(program, set_list, combination_checker):
+    """Reuse fixed-matrix primal LPs, bounding temporary solver output storage."""
+    output = []
+    matrix = rhs = objective = None
+    for start in range(0, len(set_list), 256):
+        children = set_list[start:start + 256]
+        full_rank = [is_full_rank(program.A, child) for child in children]
+        independent = [child for child, keep in zip(children, full_rank) if keep]
+        if independent and matrix is None:
+            matrix = ppopt_block([[program.A, -program.F],
+                                 [numpy.zeros((program.A_t.shape[0], program.num_x())), program.A_t]])
+            rhs = ppopt_block([[program.b], [program.b_t]])
+            objective = numpy.zeros((program.num_x() + program.num_t(), 1))
+        results = (program.solver.solve_lp_batch(objective, matrix, rhs, independent)
+                   if independent else [])
+        decisions = iter(results)
+        for child, keep in zip(children, full_rank):
+            if keep and next(decisions) is not None:
+                output.append(child)
+            else:
+                combination_checker.add_combo(child)
+        del results, decisions
+    return output
+
+
+def _can_batch_primal(program):
+    """Keep custom program and solver hooks on their original scalar path."""
+    return (type(program) in (MPQP_Program, MPLP_Program)
+            and type(program.solver) is Solver
+            and 'check_feasibility' not in program.__dict__
+            and 'solve_lp' not in program.solver.__dict__
+            and 'solve_lp_batch' not in program.solver.__dict__)
