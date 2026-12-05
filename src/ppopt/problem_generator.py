@@ -48,7 +48,7 @@ def generate_mpqp(x: int = 2, t: int = 2, m: int = 10, seed: Optional[int] = Non
 
     c = (prng.random((x, 1)) - .5) / rand()
 
-    eigen_values = numpy.linalg.eigvals(Q)
+    eigen_values = numpy.linalg.eigvalsh(Q)
     Range = RangeValue * (max(eigen_values) - min(eigen_values))
 
     A = numpy.zeros((m, x))

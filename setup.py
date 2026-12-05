@@ -20,8 +20,8 @@ setup(
     license='MIT',
     url='https://github.com/TAMUparametric/PPOPT',
     extras_require={
-        'test': ['pytest', 'cvxopt', 'quadprog'],
-        'optional': ['cvxopt', 'quadprog'],
+        'test': ['pytest', 'cvxopt', 'quadprog', 'swiglpk>=5.0.13'],
+        'optional': ['cvxopt', 'quadprog', 'swiglpk>=5.0.13'],
     },
     install_requires=["numpy",
                       "matplotlib",

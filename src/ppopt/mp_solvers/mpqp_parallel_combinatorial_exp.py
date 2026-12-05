@@ -11,7 +11,8 @@ from ..mpqp_program import MPQP_Program
 from ..solution import Solution
 from ..utils.general_utils import num_cpu_cores
 from ..utils.mpqp_utils import gen_cr_from_active_set
-from .solver_utils import generate_children_sets
+from .solver_utils import CombinationTester, generate_children_sets
+from .mpqp_combinatorial import _can_batch_primal, check_child_feasibility
 
 
 def full_process(program: MPQP_Program, active_set: List[int]) -> Tuple[List[List[int]], List[CriticalRegion]]:
@@ -33,6 +34,16 @@ def full_process(program: MPQP_Program, active_set: List[int]) -> Tuple[List[Lis
 
     children = generate_children_sets(active_set, program.num_constraints())
 
+    feasible_batch = None
+    if _can_batch_primal(program):
+        eligible = children
+        if type(program) is MPLP_Program:
+            eligible = [child for child in children
+                        if child[-1] < len(child) + program.num_constraints() - program.num_x()]
+        if len(eligible) > 1:
+            feasible_batch = {tuple(child) for child in
+                              check_child_feasibility(program, eligible, CombinationTester())}
+
     for child in children:
 
         # mpLP reduction
@@ -40,7 +51,8 @@ def full_process(program: MPQP_Program, active_set: List[int]) -> Tuple[List[Lis
             if child[-1] >= len(child) + program.num_constraints() - program.num_x():
                 continue
 
-        if program.check_feasibility(child):  # is_feasible(program, child):
+        if (tuple(child) in feasible_batch if feasible_batch is not None
+                else program.check_feasibility(child)):
             feasible_children.append(child)
         else:
             continue
