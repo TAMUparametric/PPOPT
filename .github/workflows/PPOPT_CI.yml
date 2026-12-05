@@ -46,7 +46,7 @@ jobs:
 
       - name: Install Packages
         shell: bash -l {0}
-        run: pip install flake8 numpy matplotlib scipy numba "gurobipy>=14" pytest pathos plotly daqp
+        run: pip install flake8 numpy matplotlib scipy numba "gurobipy>=14" pytest pathos plotly daqp "swiglpk>=5.0.13"
 
       - name: Install glpk
         shell: bash -l {0}

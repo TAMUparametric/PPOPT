@@ -6,6 +6,7 @@ from typing import Dict, Iterable, Optional, Sequence
 import numpy
 
 from .solver_interface.cvxopt_interface import solve_lp_cvxopt
+from .solver_interface.glpk_solver_interface import solve_lp_batch_glpk
 from .solver_interface.daqp_solver_interface import solve_qp_daqp
 from .solver_interface.gurobi_solver_interface import (
     solve_lp_gurobi,
@@ -213,9 +214,12 @@ class Solver:
     def solve_lp_batch(self, c, A, b, equality_sets, verbose=False, get_duals=True):
         """Internal fixed-matrix LP batch; custom solver overrides retain their path."""
         scalar_solver = self.solve_lp
-        if (self.solvers['lp'] == 'gurobi' and isinstance(scalar_solver, MethodType)
+        if (isinstance(scalar_solver, MethodType)
                 and scalar_solver == MethodType(Solver.solve_lp, self)):
-            return solve_lp_batch_gurobi(c, A, b, equality_sets, verbose, get_duals)
+            if self.solvers['lp'] == 'gurobi':
+                return solve_lp_batch_gurobi(c, A, b, equality_sets, verbose, get_duals)
+            if self.solvers['lp'] == 'glpk':
+                return solve_lp_batch_glpk(c, A, b, equality_sets, verbose, get_duals)
         return [self.solve_lp(c, A, b, indices, verbose, get_duals)
                 for indices in equality_sets]
 
